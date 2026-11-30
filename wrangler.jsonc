@@ -1,0 +1,26 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "scan-drop",
+  "main": "src/worker.js",
+  "compatibility_date": "2025-04-10",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS"
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "TRANSFER_ROOM",
+        "class_name": "TransferRoom"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "TransferRoom"
+      ]
+    }
+  ]
+}

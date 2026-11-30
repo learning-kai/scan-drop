@@ -1,0 +1,20 @@
+{
+  "name": "scan-drop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "跨网络扫码传文件与手机拍照直传工具：WebRTC P2P 优先（含双栈 IPv6 穿透与后台自动升级）+ WebSocket 断点无感中转、自动复制剪贴板与端到端加密",
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "dev": "PORT=8899 node server.mjs",
+    "pack:win-bridge": "node scripts/pack-win-bridge.mjs",
+    "cf:dev": "wrangler dev",
+    "cf:deploy": "wrangler deploy"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "wrangler": "^4.14.0"
+  }
+}

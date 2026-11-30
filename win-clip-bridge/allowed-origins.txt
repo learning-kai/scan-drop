@@ -1,0 +1,7 @@
+# 在下方添加你部署的 ScanDrop 访问来源（Origin），每行一个，末尾不要带 /
+# 示例：
+# https://drop.example.com
+# http://192.168.1.10:8899
+
+http://localhost:8899
+http://127.0.0.1:8899

@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>ScanDrop · 扫码传文件与拍照直传</title>
+    <meta
+      name="description"
+      content="打开网页扫码即连：支持跨网络手机直接拍照片传电脑、双向文件传输与剪贴板文字共享，零安装、不存云端。"
+    />
+    <link rel="stylesheet" href="./styles.css?v=10" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="7" height="7" rx="1"></rect>
+              <rect x="14" y="3" width="7" height="7" rx="1"></rect>
+              <rect x="3" y="14" width="7" height="7" rx="1"></rect>
+              <path d="M14 14h3v3h-3z"></path>
+              <path d="M20 14v7h-6"></path>
+            </svg>
+          </div>
+          <div>
+            <h1>ScanDrop</h1>
+            <span class="brand-sub">扫码即连 · 跨网传文件与拍照直传</span>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <button type="button" class="btn sm mobile-qr-btn" id="btn-toggle-qr">房间 / 扫码</button>
+          <div class="conn-pill waiting" id="conn-pill" role="status" aria-live="polite">
+            <span class="conn-dot"></span>
+            <span id="conn-text">正在连接...</span>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main class="shell">
+      <aside class="panel qr-panel" aria-label="扫码连接面板">
+        <h2 class="panel-title">手机扫码连接</h2>
+        <p class="panel-desc">用手机自带相机或微信扫一扫，免装 App 即可直接拍照或互传文件。</p>
+
+        <div class="qr-stage" id="qr-stage" aria-label="配对二维码"></div>
+
+        <div class="room-meta">
+          <span>房间号</span>
+          <div class="room-code-wrap">
+            <span class="room-code" id="room-code-text" title="点击复制房间号">------</span>
+            <button type="button" class="btn sm room-copy-btn" id="btn-copy-code">复制码</button>
+          </div>
+        </div>
+
+        <div class="route-note waiting" id="route-note" role="status" aria-live="polite">
+          <span class="route-dot" id="route-dot"></span>
+          <span id="route-text">等待对方加入后自动探测 P2P 直连</span>
+        </div>
+
+        <div class="security-note" id="security-note">
+          <span id="security-icon">🔒</span>
+          <span id="security-text">实时中转不落盘，关闭页面即销毁</span>
+        </div>
+
+        <div class="qr-actions">
+          <button type="button" class="btn" id="btn-copy-link">复制链接</button>
+          <button type="button" class="btn" id="btn-new-room">换新房间</button>
+        </div>
+
+        <form class="join-room-box" id="join-room-form">
+          <label class="join-room-label" for="join-room-input">手动输入房间码加入</label>
+          <div class="join-room-row">
+            <input
+              type="text"
+              id="join-room-input"
+              class="join-room-input"
+              placeholder="输入房间码或粘贴完整链接"
+              autocomplete="off"
+              autocapitalize="off"
+              autocorrect="off"
+              spellcheck="false"
+              maxlength="200"
+            />
+            <button type="submit" class="btn primary sm" id="btn-join-room">加入</button>
+          </div>
+        </form>
+
+        <div class="peer-section">
+          <div class="peer-label">当前房间在线设备</div>
+          <div class="peer-list" id="peer-list">
+            <span class="peer-chip is-self">等待连接...</span>
+          </div>
+        </div>
+      </aside>
+
+      <section class="workspace" aria-label="文件与照片传输区">
+        <div class="panel">
+          <div class="action-grid">
+            <button type="button" class="big-btn primary" id="btn-camera">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"></path>
+                <circle cx="12" cy="13" r="3"></circle>
+              </svg>
+              <span>拍照片直传</span>
+            </button>
+
+            <button type="button" class="big-btn" id="btn-pick-files">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="17 8 12 3 7 8"></polyline>
+                <line x1="12" y1="3" x2="12" y2="15"></line>
+              </svg>
+              <span>选相册 / 传文件</span>
+            </button>
+          </div>
+
+          <div class="dropzone" id="dropzone" role="button" tabindex="0">
+            <div class="dropzone-main">将文件或照片拖拽到此处，或点击选择</div>
+            <div class="dropzone-sub">支持一次多选发送，支持直接粘贴截图（Ctrl / Cmd + V）</div>
+          </div>
+
+          <div class="text-composer">
+            <label for="text-input" class="sr-only">输入要同步的文字或链接</label>
+            <textarea
+              id="text-input"
+              class="text-input"
+              rows="2"
+              placeholder="输入文字、链接或验证码，按 Ctrl+Enter 发送给对方..."
+            ></textarea>
+            <button type="button" class="btn primary" id="btn-send-text">发送文字</button>
+          </div>
+
+          <input
+            id="input-camera"
+            type="file"
+            accept="image/*"
+            capture="environment"
+            class="sr-only"
+          />
+          <input id="input-files" type="file" multiple class="sr-only" />
+        </div>
+
+        <div class="panel">
+          <div class="feed-header">
+            <div>
+              <h2 class="panel-title">实时传输记录</h2>
+              <p class="panel-desc" id="feed-summary">对方发来的照片会直接预览，文件可一键保存</p>
+            </div>
+            <div class="feed-controls">
+              <label class="switch-label" title="收到文字、图片或文本文件后自动复制到剪贴板">
+                <input type="checkbox" id="chk-auto-copy" />
+                <span>收到自动复制</span>
+              </label>
+              <label class="switch-label">
+                <input type="checkbox" id="chk-auto-download" />
+                <span>收到自动下载</span>
+              </label>
+              <button type="button" class="btn sm" id="btn-clear-feed">清空记录</button>
+            </div>
+          </div>
+
+          <div class="bridge-bar" id="bridge-bar" hidden>
+            <span class="bridge-dot" id="bridge-dot"></span>
+            <span class="bridge-text" id="bridge-text">Windows 后台自动复制需要本地小助手</span>
+            <span class="bridge-actions" id="bridge-actions">
+              <a class="bridge-link" href="./ScanDrop-WinClipBridge.zip" download="ScanDrop-WinClipBridge.zip">下载 Windows 助手</a>
+              <button type="button" class="bridge-retry-btn" id="btn-check-bridge">检测连接</button>
+            </span>
+          </div>
+
+          <button type="button" class="pending-copy-banner" id="pending-copy-banner" hidden>
+            <span>📋</span>
+            <span id="pending-copy-text">浏览器拦截了后台自动复制，点此立即复制到剪贴板</span>
+          </button>
+
+          <div class="feed-list" id="feed-list">
+            <div class="empty-state" id="empty-state">
+              <strong>还没有传输记录</strong>
+              手机扫码后，点击「拍照片直传」或「选相册 / 传文件」，这里会立刻收到。
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <div class="drop-overlay" id="drop-overlay" aria-hidden="true">
+      <div class="drop-overlay-box">
+        <div class="panel-title" style="font-size: 18px">松开鼠标即可立即发送</div>
+        <p class="panel-desc" style="margin-top: 6px">文件将通过实时通道直接传送给房间内的对方设备</p>
+      </div>
+    </div>
+
+    <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="大图预览">
+      <img id="lightbox-img" alt="图片预览" />
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+    <script src="./qrcode.js"></script>
+    <script src="./app.js?v=10"></script>
+  </body>
+</html>

@@ -1,0 +1,10 @@
+services:
+  scan-drop:
+    build: .
+    container_name: scan-drop
+    restart: unless-stopped
+    ports:
+      - "8899:8899"
+    environment:
+      - PORT=8899
+      - HOST=0.0.0.0
