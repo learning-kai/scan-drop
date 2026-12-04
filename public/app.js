@@ -1985,6 +1985,7 @@
     if (msg.type === "welcome") {
       state.clientId = msg.clientId || "";
       state.peers = Array.isArray(msg.peers) ? msg.peers : [];
+      state.p2p.peerNoRtc = false;
       reconcileP2pPeer();
       return;
     }
@@ -1993,6 +1994,9 @@
       const prevCount = getRemotePeers().length;
       state.peers = Array.isArray(msg.peers) ? msg.peers : [];
       const nextCount = getRemotePeers().length;
+      if (nextCount === 0) {
+        state.p2p.peerNoRtc = false;
+      }
       reconcileP2pPeer();
       if (prevCount === 0 && nextCount > 0) {
         const latest = getRemotePeers()[0];
