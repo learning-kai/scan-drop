@@ -1156,8 +1156,12 @@
       dom.connText.textContent = "正在重连...";
     } else if (remotes.length > 0) {
       dom.connPill.classList.add("online");
-      const names = remotes.map((p) => p.device).join("、");
-      dom.connText.textContent = `${names} · ${getShortRouteLabel()}`;
+      if (state.p2p.peerNoRtc) {
+        dom.connText.textContent = "已直连电脑 · 端到端加密";
+      } else {
+        const names = remotes.map((p) => p.device).join("、");
+        dom.connText.textContent = `${names} · ${getShortRouteLabel()}`;
+      }
     } else {
       dom.connPill.classList.add("waiting");
       dom.connText.textContent =
@@ -1718,6 +1722,10 @@
       teardownP2p("unsupported");
       return;
     }
+    if (state.p2p.peerNoRtc) {
+      teardownP2p("relay");
+      return;
+    }
 
     const remotes = getRemotePeers();
     if (remotes.length === 0) {
@@ -2043,6 +2051,11 @@
 
       if (mismatch) {
         downgradeToCompatRelay("对方通过房间码加入，已自动切换为兼容直传模式");
+      }
+      if (msg.noRtc) {
+        state.p2p.peerNoRtc = true;
+        teardownP2p("relay");
+        updateConnectionUi();
       }
       if (!msg.reply && msg.from) {
         sendCryptoHello(msg.from, true);
