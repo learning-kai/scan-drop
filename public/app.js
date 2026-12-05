@@ -532,11 +532,230 @@
   }
 
   // -------------------------
-  // Optional E2EE (AES-256-GCM on HTTPS/localhost; smooth fallback on plain HTTP IP)
+  // E2EE (AES-256-GCM: native WebCrypto on HTTPS/localhost, pure-JS fallback on plain HTTP)
   // -------------------------
 
   function hasSubtleCrypto() {
     return Boolean(window.crypto && window.crypto.subtle && window.isSecureContext);
+  }
+
+  function hasRandomValues() {
+    return Boolean(window.crypto && typeof window.crypto.getRandomValues === "function");
+  }
+
+  // Zero-dependency NIST SP 800-38D AES-256-GCM for plain HTTP contexts where crypto.subtle is unavailable.
+  const AES_SBOX = new Uint8Array([
+    0x63,0x7c,0x77,0x7b,0xf2,0x6b,0x6f,0xc5,0x30,0x01,0x67,0x2b,0xfe,0xd7,0xab,0x76,
+    0xca,0x82,0xc9,0x7d,0xfa,0x59,0x47,0xf0,0xad,0xd4,0xa2,0xaf,0x9c,0xa4,0x72,0xc0,
+    0xb7,0xfd,0x93,0x26,0x36,0x3f,0xf7,0xcc,0x34,0xa5,0xe5,0xf1,0x71,0xd8,0x31,0x15,
+    0x04,0xc7,0x23,0xc3,0x18,0x96,0x05,0x9a,0x07,0x12,0x80,0xe2,0xeb,0x27,0xb2,0x75,
+    0x09,0x83,0x2c,0x1a,0x1b,0x6e,0x5a,0xa0,0x52,0x3b,0xd6,0xb3,0x29,0xe3,0x2f,0x84,
+    0x53,0xd1,0x00,0xed,0x20,0xfc,0xb1,0x5b,0x6a,0xcb,0xbe,0x39,0x4a,0x4c,0x58,0xcf,
+    0xd0,0xef,0xaa,0xfb,0x43,0x4d,0x33,0x85,0x45,0xf9,0x02,0x7f,0x50,0x3c,0x9f,0xa8,
+    0x51,0xa3,0x40,0x8f,0x92,0x9d,0x38,0xf5,0xbc,0xb6,0xda,0x21,0x10,0xff,0xf3,0xd2,
+    0xcd,0x0c,0x13,0xec,0x5f,0x97,0x44,0x17,0xc4,0xa7,0x7e,0x3d,0x64,0x5d,0x19,0x73,
+    0x60,0x81,0x4f,0xdc,0x22,0x2a,0x90,0x88,0x46,0xee,0xb8,0x14,0xde,0x5e,0x0b,0xdb,
+    0xe0,0x32,0x3a,0x0a,0x49,0x06,0x24,0x5c,0xc2,0xd3,0xac,0x62,0x91,0x95,0xe4,0x79,
+    0xe7,0xc8,0x37,0x6d,0x8d,0xd5,0x4e,0xa9,0x6c,0x56,0xf4,0xea,0x65,0x7a,0xae,0x08,
+    0xba,0x78,0x25,0x2e,0x1c,0xa6,0xb4,0xc6,0xe8,0xdd,0x74,0x1f,0x4b,0xbd,0x8b,0x8a,
+    0x70,0x3e,0xb5,0x66,0x48,0x03,0xf6,0x0e,0x61,0x35,0x57,0xb9,0x86,0xc1,0x1d,0x9e,
+    0xe1,0xf8,0x98,0x11,0x69,0xd9,0x8e,0x94,0x9b,0x1e,0x87,0xe9,0xce,0x55,0x28,0xdf,
+    0x8c,0xa1,0x89,0x0d,0xbf,0xe6,0x42,0x68,0x41,0x99,0x2d,0x0f,0xb0,0x54,0xbb,0x16,
+  ]);
+  const AES_RCON = [0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80];
+
+  function aesXtime(a) {
+    return ((a << 1) ^ ((a & 0x80) ? 0x1b : 0)) & 0xff;
+  }
+
+  function createJsAes256Gcm(keyBytes) {
+    if (!(keyBytes instanceof Uint8Array) || keyBytes.length !== 32) {
+      throw new Error("AES-256 key must be 32 bytes");
+    }
+    // Expand 32-byte key into 240-byte round keys (14 rounds)
+    const rk = new Uint8Array(240);
+    rk.set(keyBytes, 0);
+    let rconIdx = 0;
+    for (let i = 32; i < 240; i += 4) {
+      let t0 = rk[i - 4], t1 = rk[i - 3], t2 = rk[i - 2], t3 = rk[i - 1];
+      if ((i & 31) === 0) {
+        const tmp = AES_SBOX[t0];
+        t0 = AES_SBOX[t1] ^ AES_RCON[rconIdx++];
+        t1 = AES_SBOX[t2];
+        t2 = AES_SBOX[t3];
+        t3 = tmp;
+      } else if ((i & 31) === 16) {
+        t0 = AES_SBOX[t0];
+        t1 = AES_SBOX[t1];
+        t2 = AES_SBOX[t2];
+        t3 = AES_SBOX[t3];
+      }
+      rk[i]     = rk[i - 32] ^ t0;
+      rk[i + 1] = rk[i - 31] ^ t1;
+      rk[i + 2] = rk[i - 30] ^ t2;
+      rk[i + 3] = rk[i - 29] ^ t3;
+    }
+
+    function encryptBlock(input, out) {
+      const s = new Uint8Array(16);
+      for (let i = 0; i < 16; i++) s[i] = input[i] ^ rk[i];
+      for (let round = 1; round <= 14; round++) {
+        const off = round * 16;
+        // SubBytes + ShiftRows
+        const b0  = AES_SBOX[s[0]],  b1  = AES_SBOX[s[5]],  b2  = AES_SBOX[s[10]], b3  = AES_SBOX[s[15]];
+        const b4  = AES_SBOX[s[4]],  b5  = AES_SBOX[s[9]],  b6  = AES_SBOX[s[14]], b7  = AES_SBOX[s[3]];
+        const b8  = AES_SBOX[s[8]],  b9  = AES_SBOX[s[13]], b10 = AES_SBOX[s[2]],  b11 = AES_SBOX[s[7]];
+        const b12 = AES_SBOX[s[12]], b13 = AES_SBOX[s[1]],  b14 = AES_SBOX[s[6]],  b15 = AES_SBOX[s[11]];
+        if (round < 14) {
+          let t = b0 ^ b1 ^ b2 ^ b3;
+          s[0]  = b0  ^ t ^ aesXtime(b0  ^ b1) ^ rk[off];
+          s[1]  = b1  ^ t ^ aesXtime(b1  ^ b2) ^ rk[off + 1];
+          s[2]  = b2  ^ t ^ aesXtime(b2  ^ b3) ^ rk[off + 2];
+          s[3]  = b3  ^ t ^ aesXtime(b3  ^ b0) ^ rk[off + 3];
+          t = b4 ^ b5 ^ b6 ^ b7;
+          s[4]  = b4  ^ t ^ aesXtime(b4  ^ b5) ^ rk[off + 4];
+          s[5]  = b5  ^ t ^ aesXtime(b5  ^ b6) ^ rk[off + 5];
+          s[6]  = b6  ^ t ^ aesXtime(b6  ^ b7) ^ rk[off + 6];
+          s[7]  = b7  ^ t ^ aesXtime(b7  ^ b4) ^ rk[off + 7];
+          t = b8 ^ b9 ^ b10 ^ b11;
+          s[8]  = b8  ^ t ^ aesXtime(b8  ^ b9)  ^ rk[off + 8];
+          s[9]  = b9  ^ t ^ aesXtime(b9  ^ b10) ^ rk[off + 9];
+          s[10] = b10 ^ t ^ aesXtime(b10 ^ b11) ^ rk[off + 10];
+          s[11] = b11 ^ t ^ aesXtime(b11 ^ b8)  ^ rk[off + 11];
+          t = b12 ^ b13 ^ b14 ^ b15;
+          s[12] = b12 ^ t ^ aesXtime(b12 ^ b13) ^ rk[off + 12];
+          s[13] = b13 ^ t ^ aesXtime(b13 ^ b14) ^ rk[off + 13];
+          s[14] = b14 ^ t ^ aesXtime(b14 ^ b15) ^ rk[off + 14];
+          s[15] = b15 ^ t ^ aesXtime(b15 ^ b12) ^ rk[off + 15];
+        } else {
+          out[0]  = b0  ^ rk[off];      out[1]  = b1  ^ rk[off + 1];
+          out[2]  = b2  ^ rk[off + 2];  out[3]  = b3  ^ rk[off + 3];
+          out[4]  = b4  ^ rk[off + 4];  out[5]  = b5  ^ rk[off + 5];
+          out[6]  = b6  ^ rk[off + 6];  out[7]  = b7  ^ rk[off + 7];
+          out[8]  = b8  ^ rk[off + 8];  out[9]  = b9  ^ rk[off + 9];
+          out[10] = b10 ^ rk[off + 10]; out[11] = b11 ^ rk[off + 11];
+          out[12] = b12 ^ rk[off + 12]; out[13] = b13 ^ rk[off + 13];
+          out[14] = b14 ^ rk[off + 14]; out[15] = b15 ^ rk[off + 15];
+        }
+      }
+    }
+
+    // Hash subkey H = AES_K(0^128)
+    const H = new Uint8Array(16);
+    encryptBlock(new Uint8Array(16), H);
+
+    // GF(2^128) multiplication: X = X * H (mod x^128 + x^7 + x^2 + x + 1)
+    function gfMulH(x) {
+      const z = new Uint8Array(16);
+      const v = new Uint8Array(H);
+      for (let i = 0; i < 16; i++) {
+        let xi = x[i];
+        for (let bit = 7; bit >= 0; bit--) {
+          if ((xi >>> bit) & 1) {
+            for (let j = 0; j < 16; j++) z[j] ^= v[j];
+          }
+          const lsb = v[15] & 1;
+          for (let j = 15; j > 0; j--) {
+            v[j] = (v[j] >>> 1) | ((v[j - 1] & 1) << 7);
+          }
+          v[0] = (v[0] >>> 1) ^ (lsb ? 0xe1 : 0);
+        }
+      }
+      x.set(z);
+    }
+
+    function ghashCiphertext(ct) {
+      const y = new Uint8Array(16);
+      const len = ct.length;
+      let off = 0;
+      while (off < len) {
+        const n = Math.min(16, len - off);
+        for (let i = 0; i < n; i++) y[i] ^= ct[off + i];
+        gfMulH(y);
+        off += 16;
+      }
+      // Length block: [64-bit AAD bits = 0][64-bit CT bits]
+      const bitLen = len * 8;
+      const hi = Math.floor(bitLen / 0x100000000);
+      const lo = bitLen >>> 0;
+      y[8]  ^= (hi >>> 24) & 0xff;
+      y[9]  ^= (hi >>> 16) & 0xff;
+      y[10] ^= (hi >>> 8) & 0xff;
+      y[11] ^= hi & 0xff;
+      y[12] ^= (lo >>> 24) & 0xff;
+      y[13] ^= (lo >>> 16) & 0xff;
+      y[14] ^= (lo >>> 8) & 0xff;
+      y[15] ^= lo & 0xff;
+      gfMulH(y);
+      return y;
+    }
+
+    function gctr(iv, input) {
+      const out = new Uint8Array(input.length);
+      const ctr = new Uint8Array(16);
+      ctr.set(iv, 0);
+      let c = 2; // J0 has counter 1; payload starts at inc32(J0) = 2
+      const ks = new Uint8Array(16);
+      for (let off = 0; off < input.length; off += 16) {
+        ctr[12] = (c >>> 24) & 0xff;
+        ctr[13] = (c >>> 16) & 0xff;
+        ctr[14] = (c >>> 8) & 0xff;
+        ctr[15] = c & 0xff;
+        c = (c + 1) >>> 0;
+        encryptBlock(ctr, ks);
+        const n = Math.min(16, input.length - off);
+        for (let i = 0; i < n; i++) out[off + i] = input[off + i] ^ ks[i];
+      }
+      return out;
+    }
+
+    function computeTag(iv, ct) {
+      const j0 = new Uint8Array(16);
+      j0.set(iv, 0);
+      j0[15] = 1;
+      const s = new Uint8Array(16);
+      encryptBlock(j0, s);
+      const tag = ghashCiphertext(ct);
+      for (let i = 0; i < 16; i++) tag[i] ^= s[i];
+      return tag;
+    }
+
+    return {
+      encrypt(iv, plain) {
+        if (iv.length !== 12) throw new Error("AES-GCM requires 12-byte IV");
+        const ct = gctr(iv, plain);
+        const tag = computeTag(iv, ct);
+        const out = new Uint8Array(ct.length + 16);
+        out.set(ct, 0);
+        out.set(tag, ct.length);
+        return out;
+      },
+      decrypt(iv, ctWithTag) {
+        if (iv.length !== 12) throw new Error("AES-GCM requires 12-byte IV");
+        if (ctWithTag.length < 16) throw new Error("AES-GCM ciphertext too short");
+        const ctLen = ctWithTag.length - 16;
+        const ct = ctWithTag.subarray(0, ctLen);
+        const expected = computeTag(iv, ct);
+        let diff = 0;
+        for (let i = 0; i < 16; i++) diff |= expected[i] ^ ctWithTag[ctLen + i];
+        if (diff !== 0) throw new Error("AES-GCM authentication failed");
+        return gctr(iv, ct);
+      },
+    };
+  }
+
+  async function importRoomKey(raw) {
+    if (hasSubtleCrypto()) {
+      const key = await crypto.subtle.importKey(
+        "raw",
+        raw,
+        { name: "AES-GCM" },
+        false,
+        ["encrypt", "decrypt"]
+      );
+      return { kind: "subtle", key };
+    }
+    return { kind: "js", cipher: createJsAes256Gcm(raw) };
   }
 
   async function initCryptoFromHashOrGenerate(isCreator, explicitKeyBase64 = null) {
@@ -545,7 +764,7 @@
     state.e2eeEnabled = false;
     state.e2eeCompatMode = false;
 
-    if (!hasSubtleCrypto()) {
+    if (!hasSubtleCrypto() && !hasRandomValues()) {
       updateSecurityBadge();
       return;
     }
@@ -564,26 +783,14 @@
       if (keyCandidate) {
         const raw = base64UrlToBytes(keyCandidate);
         if (raw.length === 32) {
-          state.cryptoKey = await crypto.subtle.importKey(
-            "raw",
-            raw,
-            { name: "AES-GCM" },
-            false,
-            ["encrypt", "decrypt"]
-          );
+          state.cryptoKey = await importRoomKey(raw);
           state.keyBase64 = keyCandidate;
           state.e2eeEnabled = true;
         }
       } else if (isCreator) {
         const raw = new Uint8Array(32);
         crypto.getRandomValues(raw);
-        state.cryptoKey = await crypto.subtle.importKey(
-          "raw",
-          raw,
-          { name: "AES-GCM" },
-          false,
-          ["encrypt", "decrypt"]
-        );
+        state.cryptoKey = await importRoomKey(raw);
         state.keyBase64 = bytesToBase64Url(raw);
         state.e2eeEnabled = true;
       }
@@ -601,9 +808,12 @@
     }
     const iv = new Uint8Array(12);
     crypto.getRandomValues(iv);
+    if (state.cryptoKey.kind === "js") {
+      return { iv, data: state.cryptoKey.cipher.encrypt(iv, plainUint8) };
+    }
     const cipherBuf = await crypto.subtle.encrypt(
       { name: "AES-GCM", iv },
-      state.cryptoKey,
+      state.cryptoKey.key,
       plainUint8
     );
     return { iv, data: new Uint8Array(cipherBuf) };
@@ -616,9 +826,12 @@
     if (!state.e2eeEnabled || !state.cryptoKey) {
       throw new Error("缺少解密密钥，请通过完整二维码链接进入");
     }
+    if (state.cryptoKey.kind === "js") {
+      return state.cryptoKey.cipher.decrypt(iv, cipherUint8);
+    }
     const plainBuf = await crypto.subtle.decrypt(
       { name: "AES-GCM", iv },
-      state.cryptoKey,
+      state.cryptoKey.key,
       cipherUint8
     );
     return new Uint8Array(plainBuf);
