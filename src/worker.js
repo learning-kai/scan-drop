@@ -2,7 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 
 function sanitizeRoomId(raw) {
   if (typeof raw !== "string") return "";
-  return raw.trim().replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 48);
+  return raw.trim().replace(/[^a-zA-Z0-9_-]/g, "").toLowerCase().slice(0, 48);
 }
 
 function sanitizeLabel(raw, fallback) {
